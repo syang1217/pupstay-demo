@@ -1,0 +1,230 @@
+SRC<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>펍스테이 파인더</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#app">
+        <span class="brand-mark" aria-hidden="true">펍</span>
+        <span>
+          <span class="brand-name">펍스테이 파인더</span>
+          <span class="brand-subtitle">안전 기준 중심 반려견 호텔 검색</span>
+        </span>
+      </a>
+      <nav aria-label="주요 메뉴">
+        <a href="#results">검색 결과</a>
+        <a href="#compare">비교</a>
+        <a href="#method">신뢰 기준</a>
+      </nav>
+    </header>
+
+    <main id="app">
+      <section class="intro-band" aria-labelledby="page-title">
+        <div class="intro-copy">
+          <p class="eyebrow">한국 반려견 호텔 탐색 MVP</p>
+          <h1 id="page-title">위치보다 안전 근거로 맡길 곳을 찾습니다.</h1>
+          <p>
+            CCTV, 24시간 상주, 야간 관리, 견종 제한, 의료 대응, 분리 공간, 전화 없는 문의 경로까지
+            보호자가 직접 확인해야 했던 기준을 한 화면에서 비교합니다.
+          </p>
+        </div>
+        <div class="trust-snapshot" aria-label="데이터 현황">
+          <div>
+            <span>기능 정보 충실도</span>
+            <strong id="coverageRate">--</strong>
+          </div>
+          <div>
+            <span>비전화 문의 가능</span>
+            <strong id="noCallRate">--</strong>
+          </div>
+          <div>
+            <span>평균 신뢰 점수</span>
+            <strong id="averageTrust">--</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="notice-bar" aria-label="프로토타입 안내">
+        <strong>데모 데이터입니다.</strong>
+        <span>현재 시설 정보는 가상 예시입니다. 실제 서비스 전에는 검증된 업체 데이터로 교체해야 합니다.</span>
+      </section>
+
+      <div class="app-layout">
+        <aside class="filter-panel" aria-label="검색 및 안전 필터">
+          <form id="filtersForm">
+            <div class="filter-header">
+              <div>
+                <p class="eyebrow">반려견 프로필</p>
+                <h2>검색 필터</h2>
+              </div>
+              <button class="text-button" type="reset">초기화</button>
+            </div>
+
+            <label class="field">
+              <span>검색어</span>
+              <input id="searchInput" type="search" placeholder="업체명, 지역, 안전 기능">
+            </label>
+
+            <div class="field-grid">
+              <label class="field">
+                <span>지역</span>
+                <select id="regionSelect">
+                  <option value="Any">전체 지역</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>반려견 크기</span>
+                <select id="sizeSelect">
+                  <option value="Any">전체</option>
+                  <option value="Small">소형견</option>
+                  <option value="Medium">중형견</option>
+                  <option value="Large">대형견</option>
+                  <option value="Giant">초대형견</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>성향 또는 케어 필요</span>
+              <select id="temperamentSelect">
+                <option value="Any">전체 성향</option>
+                <option value="Anxious">불안이 큰 아이</option>
+                <option value="Reactive">반응성이 큰 아이</option>
+                <option value="Senior">노령견</option>
+                <option value="High-energy">활동량이 많은 아이</option>
+              </select>
+            </label>
+
+            <fieldset>
+              <legend>반드시 필요한 안전 기능</legend>
+              <div id="featureFilters" class="check-list"></div>
+            </fieldset>
+
+            <fieldset>
+              <legend>문의 방식</legend>
+              <label class="check-row">
+                <input id="medicalOnly" type="checkbox">
+                <span>투약 및 의료 케어 가능한 곳만 보기</span>
+              </label>
+              <label class="check-row">
+                <input id="noCallOnly" type="checkbox">
+                <span>전화 없이 문의 가능한 곳만 보기</span>
+              </label>
+            </fieldset>
+          </form>
+        </aside>
+
+        <section class="results-shell" id="results" aria-labelledby="results-title">
+          <div class="results-toolbar">
+            <div>
+              <p class="eyebrow">검증 항목 기반 매칭</p>
+              <h2 id="results-title">검색 결과</h2>
+              <p id="resultSummary">검색 결과를 불러오는 중입니다.</p>
+            </div>
+            <label class="sort-control">
+              <span>정렬</span>
+              <select id="sortSelect">
+                <option value="recommended">추천순</option>
+                <option value="trust">신뢰 점수 높은순</option>
+                <option value="price">낮은 가격순</option>
+                <option value="distance">가까운 순</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="insight-grid" aria-label="검색 인사이트">
+            <article>
+              <span>24시간 상주</span>
+              <strong id="staffedInsight">--</strong>
+            </article>
+            <article>
+              <span>대형견 가능</span>
+              <strong id="largeDogInsight">--</strong>
+            </article>
+            <article>
+              <span>1박 중앙값</span>
+              <strong id="priceInsight">--</strong>
+            </article>
+          </div>
+
+          <div class="map-panel" aria-label="네이버 지도 기반 시설 위치">
+            <div class="map-panel-header">
+              <div>
+                <p class="eyebrow">지도 보기</p>
+                <h3>실제 지도에서 위치 확인</h3>
+              </div>
+              <div id="regionDots" class="region-dots"></div>
+            </div>
+            <div class="map-stage">
+              <div id="naverMap" class="naver-map" aria-label="네이버 지도"></div>
+              <div id="mapFallback" class="map-fallback">
+                <div>
+                  <strong>네이버 지도 API 키가 필요합니다.</strong>
+                  <p id="mapStatus">API 키를 받으면 config.js에 입력해 실제 지도를 표시합니다.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="emptyState" class="empty-state" hidden>
+            <h3>모든 필터를 만족하는 시설이 없습니다.</h3>
+            <p>필수 안전 기능을 줄이거나 반려견 조건을 넓혀 가까운 대안을 비교해 보세요.</p>
+          </div>
+
+          <div id="resultsGrid" class="results-grid" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <section class="compare-section" id="compare" aria-labelledby="compare-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">의사결정 비교</p>
+            <h2 id="compare-title">후보 비교</h2>
+          </div>
+          <button id="clearCompare" class="text-button" type="button">후보 비우기</button>
+        </div>
+        <div id="compareContent" class="compare-content"></div>
+      </section>
+
+      <section class="method-section" id="method" aria-labelledby="method-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">신뢰 기준</p>
+            <h2 id="method-title">점수에 더 크게 반영하는 항목</h2>
+          </div>
+        </div>
+        <div class="method-grid">
+          <article>
+            <h3>객관적인 안전 근거</h3>
+            <p>CCTV, 24시간 상주, 야간 관리자, 응급 이동 계획, 예방접종 확인처럼 직접 검증 가능한 항목을 우선합니다.</p>
+          </article>
+          <article>
+            <h3>민감한 반려견과의 적합도</h3>
+            <p>반응성, 불안, 노령, 투약, 대형견 조건을 시설 정책과 대조해 보호자에게 맞는 선택지를 좁힙니다.</p>
+          </article>
+          <article>
+            <h3>문의 장벽 감소</h3>
+            <p>전화 없이 확인 가능한 접수 방식과 투명한 리포트 제공 여부를 반영해 조사 시간을 줄입니다.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="detailsDialog" class="details-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow" id="dialogRegion">시설 상세</p>
+          <h2 id="dialogTitle">시설명</h2>
+        </div>
+        <button id="closeDialog" class="icon-button" type="button" aria-label="상세 닫기">x</button>
+      </div>
+      <div id="dialogBody"></div>
+    </dialog>
+  </body>
+</html>
