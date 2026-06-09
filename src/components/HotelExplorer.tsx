@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DEMO_HOTELS, FEATURE_LABEL, type DemoHotel, type HotelFeatureKey } from "@/lib/demoHotels";
@@ -13,6 +13,17 @@ type NaverMaps = {
     map: unknown;
     title: string;
     icon?: { content: string };
+    zIndex?: number;
+  }) => unknown;
+  Circle?: new (options: {
+    center: unknown;
+    map: unknown;
+    radius: number;
+    strokeWeight?: number;
+    strokeColor?: string;
+    strokeOpacity?: number;
+    fillColor?: string;
+    fillOpacity?: number;
   }) => unknown;
   LatLngBounds: new (sw: unknown, ne: unknown) => { extend: (latLng: unknown) => void };
   Event?: {
@@ -30,6 +41,12 @@ declare global {
 }
 
 const NAVER_MAPS_LOAD_TIMEOUT_MS = 12000;
+const DEMO_MODE_ENABLED = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+const TINY_MAP_SIZE_PX = 140;
+const OCEAN_DEMO_COORD: LatLng = { lat: -48.8767, lng: -123.3933 };
+const OCEAN_FAKE_USER_COORD: LatLng = { lat: 37.1696, lng: 126.1719 }; // near Seungbongdo
+
+type DemoScenario = "none" | "ocean" | "no_tiles" | "tiny";
 
 const SIZE_LABEL: Record<DemoHotel["sizeAccepted"][number], string> = {
   Small: "소형견",
@@ -60,6 +77,16 @@ type Filters = {
 };
 
 type LatLng = { lat: number; lng: number };
+
+function isLikelyTileImage(img: HTMLImageElement) {
+  const src = (img.currentSrc || img.src || "").toLowerCase();
+  const width = Number(img.getAttribute("width") || img.width || 0);
+  const height = Number(img.getAttribute("height") || img.height || 0);
+  const looksLikeTileSize = (width === 256 && height === 256) || (width === 512 && height === 512);
+  const looksLikeMapTileSource =
+    src.includes("map.pstatic.net") || src.includes("map.naver") || src.includes("/tile/") || src.includes("tiles");
+  return looksLikeTileSize || looksLikeMapTileSource;
+}
 
 function formatPriceWon(amount: number) {
   return `${new Intl.NumberFormat("ko-KR").format(amount)}원`;
@@ -101,6 +128,15 @@ function renderMarkerHtml(hotel: DemoHotel, selected: boolean) {
   return `
     <div class="naverMarker" style="background:${color}">
       <span>${hotel.trustScore}</span>
+    </div>
+  `;
+}
+
+function renderLocationDotHtml() {
+  return `
+    <div class="myLocationDotWrap" aria-hidden="true">
+      <span class="myLocationPulse"></span>
+      <span class="myLocationDot"></span>
     </div>
   `;
 }
@@ -181,6 +217,9 @@ export default function HotelExplorer() {
   const mapDivRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<unknown>(null);
   const markersRef = useRef<Array<{ hotelId: string; marker: unknown }>>([]);
+  const myLocationMarkerRef = useRef<unknown>(null);
+  const myLocationCircleRef = useRef<unknown>(null);
+  const tileObserverRef = useRef<MutationObserver | null>(null);
 
   const [mapStatus, setMapStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [keyConfigured, setKeyConfigured] = useState<boolean>(false);
@@ -204,6 +243,7 @@ export default function HotelExplorer() {
   const [geoStatus, setGeoStatus] = useState<"idle" | "loading" | "error" | "ready">("idle");
 
   const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
+  const [demoScenario, setDemoScenario] = useState<DemoScenario>("none");
 
   const regions = useMemo(
     () => ["Any", ...Array.from(new Set(DEMO_HOTELS.map((h) => h.region))).sort((a, b) => a.localeCompare(b, "ko"))],
@@ -222,6 +262,11 @@ export default function HotelExplorer() {
     () => DEMO_HOTELS.find((h) => h.id === selectedHotelId) ?? visibleHotels[0] ?? DEMO_HOTELS[0],
     [selectedHotelId, visibleHotels]
   );
+
+  const showDemoControls = DEMO_MODE_ENABLED;
+  const isOceanDemo = demoScenario === "ocean";
+  const mapFrameClassName =
+    demoScenario === "no_tiles" ? "mapFrame demoNoTiles" : demoScenario === "tiny" ? "mapFrame demoTiny" : "mapFrame";
 
   useEffect(() => {
     // URL 공유를 위해 필터/선택 상태를 동기화합니다.
@@ -286,6 +331,10 @@ export default function HotelExplorer() {
     void initMap();
     return () => {
       cancelled = true;
+      tileObserverRef.current?.disconnect();
+      tileObserverRef.current = null;
+      showMapTiles();
+      clearLocationIndicator();
       clearMarkers();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -295,20 +344,114 @@ export default function HotelExplorer() {
     if (mapStatus !== "ready") return;
     refreshMarkers(visibleHotels);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHotels, mapStatus]);
+  }, [visibleHotels, mapStatus, demoScenario, selectedHotelId]);
+
+  useEffect(() => {
+    if (mapStatus !== "ready") return;
+    const naver = getNaver();
+    if (!naver || !mapInstanceRef.current) return;
+    window.setTimeout(() => naver.maps.Event?.trigger?.(mapInstanceRef.current, "resize"), 0);
+  }, [demoScenario, mapStatus]);
+
+  useEffect(() => {
+    if (mapStatus !== "ready") return;
+    if (!mapDivRef.current) return;
+
+    tileObserverRef.current?.disconnect();
+    tileObserverRef.current = null;
+
+    if (demoScenario !== "no_tiles") {
+      showMapTiles();
+      return;
+    }
+
+    hideMapTiles();
+    const observer = new MutationObserver(() => hideMapTiles());
+    observer.observe(mapDivRef.current, { childList: true, subtree: true });
+    tileObserverRef.current = observer;
+
+    return () => {
+      observer.disconnect();
+      tileObserverRef.current = null;
+      showMapTiles();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoScenario, mapStatus]);
 
   useEffect(() => {
     if (mapStatus !== "ready") return;
     updateMarkerSelection();
-    if (selectedHotel) panToHotel(selectedHotel);
+    if (selectedHotel && demoScenario !== "ocean") panToHotel(selectedHotel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedHotelId, mapStatus]);
+  }, [selectedHotelId, mapStatus, demoScenario]);
+
+  useEffect(() => {
+    if (mapStatus !== "ready") return;
+    if (demoScenario === "ocean") return;
+    if (myLocation) {
+      setLocationIndicator(myLocation);
+      return;
+    }
+    clearLocationIndicator();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapStatus, demoScenario, myLocation]);
 
   function clearMarkers() {
     markersRef.current.forEach(({ marker }) => {
       (marker as unknown as { setMap?: (m: unknown) => void })?.setMap?.(null);
     });
     markersRef.current = [];
+  }
+
+  function clearLocationIndicator() {
+    (myLocationMarkerRef.current as { setMap?: (m: unknown) => void } | null)?.setMap?.(null);
+    (myLocationCircleRef.current as { setMap?: (m: unknown) => void } | null)?.setMap?.(null);
+    myLocationMarkerRef.current = null;
+    myLocationCircleRef.current = null;
+  }
+
+  function setLocationIndicator(position: LatLng, accuracyMeters = 200) {
+    const naver = getNaver();
+    if (!naver || !mapInstanceRef.current) return;
+    const map = mapInstanceRef.current;
+    const ll = new naver.maps.LatLng(position.lat, position.lng);
+
+    if (!myLocationMarkerRef.current) {
+      myLocationMarkerRef.current = new naver.maps.Marker({
+        position: ll,
+        map,
+        title: "현재 위치",
+        icon: { content: renderLocationDotHtml() },
+        zIndex: 260
+      });
+    } else {
+      (myLocationMarkerRef.current as { setPosition?: (next: unknown) => void; setMap?: (m: unknown) => void }).setMap?.(map);
+      (myLocationMarkerRef.current as { setPosition?: (next: unknown) => void }).setPosition?.(ll);
+    }
+
+    if (!naver.maps.Circle) return;
+    if (!myLocationCircleRef.current) {
+      myLocationCircleRef.current = new naver.maps.Circle({
+        center: ll,
+        radius: accuracyMeters,
+        map,
+        strokeWeight: 1,
+        strokeColor: "#2b66d9",
+        strokeOpacity: 0.35,
+        fillColor: "#2b66d9",
+        fillOpacity: 0.16
+      });
+    } else {
+      (
+        myLocationCircleRef.current as {
+          setMap?: (m: unknown) => void;
+          setCenter?: (next: unknown) => void;
+          setRadius?: (meters: number) => void;
+        }
+      ).setMap?.(map);
+      (myLocationCircleRef.current as { setCenter?: (next: unknown) => void }).setCenter?.(ll);
+      (myLocationCircleRef.current as { setRadius?: (meters: number) => void }).setRadius?.(accuracyMeters);
+    }
   }
 
   function refreshMarkers(hotels: DemoHotel[]) {
@@ -318,6 +461,39 @@ export default function HotelExplorer() {
     if (!mapInstanceRef.current) return;
 
     const map = mapInstanceRef.current;
+    const mapWithOptions = map as unknown as { setOptions?: (opts: { minZoom?: number }) => void };
+
+    if (demoScenario === "ocean") {
+      mapWithOptions.setOptions?.({ minZoom: 1 });
+      const markerHotel = selectedHotel ?? hotels[0] ?? DEMO_HOTELS[0];
+      if (!markerHotel) return;
+      clearLocationIndicator();
+      const hotelPosition = new naver.maps.LatLng(OCEAN_DEMO_COORD.lat, OCEAN_DEMO_COORD.lng);
+      const marker = new naver.maps.Marker({
+        position: hotelPosition,
+        map,
+        title: markerHotel.name,
+        icon: { content: renderMarkerHtml(markerHotel, true) },
+        zIndex: 220
+      });
+      markersRef.current.push({ hotelId: markerHotel.id, marker });
+
+      // Force-render a fake "current location" dot near Seungbongdo for demo recording.
+      setLocationIndicator(OCEAN_FAKE_USER_COORD, 80);
+
+      const oceanMap = map as unknown as {
+        setCenter?: (ll: unknown) => void;
+        setZoom?: (z: number) => void;
+        panToBounds?: (b: unknown, opts?: unknown, padding?: number) => void;
+      };
+      const bounds = new naver.maps.LatLngBounds(hotelPosition, hotelPosition);
+      bounds.extend(new naver.maps.LatLng(OCEAN_FAKE_USER_COORD.lat, OCEAN_FAKE_USER_COORD.lng));
+      oceanMap.panToBounds?.(bounds, { duration: 0 }, 90);
+      return;
+    }
+
+    mapWithOptions.setOptions?.({ minZoom: 6 });
+
     const positions = hotels.map((hotel) => new naver.maps.LatLng(hotel.lat, hotel.lng));
 
     hotels.forEach((hotel, index) => {
@@ -409,7 +585,38 @@ export default function HotelExplorer() {
     setMyLocation(null);
   }
 
+  function hideMapTiles() {
+    if (!mapDivRef.current) return;
+    const images = mapDivRef.current.querySelectorAll("img");
+    images.forEach((img) => {
+      if (isLikelyTileImage(img)) img.classList.add("demoHiddenTile");
+    });
+  }
+
+  function showMapTiles() {
+    if (!mapDivRef.current) return;
+    mapDivRef.current.querySelectorAll(".demoHiddenTile").forEach((node) => node.classList.remove("demoHiddenTile"));
+  }
+
+  function setScenarioOcean() {
+    setNearMeEnabled(false);
+    setDemoScenario("ocean");
+  }
+
+  function setScenarioNoTiles() {
+    setDemoScenario("no_tiles");
+  }
+
+  function setScenarioTinyMap() {
+    setDemoScenario("tiny");
+  }
+
+  function resetDemoScenario() {
+    setDemoScenario("none");
+  }
+
   async function useMyLocation() {
+    if (demoScenario === "ocean") return;
     if (!("geolocation" in navigator)) {
       setGeoStatus("error");
       return;
@@ -421,6 +628,7 @@ export default function HotelExplorer() {
         setMyLocation(next);
         setGeoStatus("ready");
         setNearMeEnabled(true);
+        setLocationIndicator(next, Math.max(60, Math.round(pos.coords.accuracy || 0)));
         // 지도도 함께 이동
         const naver = getNaver();
         const map = mapInstanceRef.current as unknown as { setCenter?: (ll: unknown) => void; setZoom?: (z: number) => void };
@@ -558,28 +766,32 @@ export default function HotelExplorer() {
               <span>전화 없이 문의 가능만</span>
             </label>
 
-            <div className="nearMeRow">
-              <button className="ghostButton" type="button" onClick={useMyLocation} disabled={geoStatus === "loading"}>
-                내 주변
-              </button>
-              <label className="checkRow compact">
-                <input
-                  type="checkbox"
-                  checked={nearMeEnabled}
-                  onChange={(e) => setNearMeEnabled(e.target.checked)}
-                  disabled={!myLocation}
-                />
-                <span>반경</span>
-              </label>
-              <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))} disabled={!nearMeEnabled || !myLocation}>
-                <option value={3}>3km</option>
-                <option value={5}>5km</option>
-                <option value={10}>10km</option>
-                <option value={20}>20km</option>
-              </select>
-            </div>
-            {geoStatus === "error" ? <div className="muted small">위치 정보를 가져오지 못했습니다.</div> : null}
-            {nearMeEnabled && !myLocation ? <div className="muted small">내 주변 필터를 쓰려면 먼저 위치 권한이 필요합니다.</div> : null}
+            {!isOceanDemo ? (
+              <>
+                <div className="nearMeRow">
+                  <button className="ghostButton" type="button" onClick={useMyLocation} disabled={geoStatus === "loading"}>
+                    내 주변
+                  </button>
+                  <label className="checkRow compact">
+                    <input
+                      type="checkbox"
+                      checked={nearMeEnabled}
+                      onChange={(e) => setNearMeEnabled(e.target.checked)}
+                      disabled={!myLocation}
+                    />
+                    <span>반경</span>
+                  </label>
+                  <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))} disabled={!nearMeEnabled || !myLocation}>
+                    <option value={3}>3km</option>
+                    <option value={5}>5km</option>
+                    <option value={10}>10km</option>
+                    <option value={20}>20km</option>
+                  </select>
+                </div>
+                {geoStatus === "error" ? <div className="muted small">위치 정보를 가져오지 못했습니다.</div> : null}
+                {nearMeEnabled && !myLocation ? <div className="muted small">내 주변 필터를 쓰려면 먼저 위치 권한이 필요합니다.</div> : null}
+              </>
+            ) : null}
 
             <div className="grid2">
               <label className="field">
@@ -671,7 +883,11 @@ export default function HotelExplorer() {
               ) : null}
             </div>
 
-            <div className="mapFrame" aria-label="네이버 지도">
+            <div
+              className={mapFrameClassName}
+              style={demoScenario === "tiny" ? ({ "--demo-map-size": `${TINY_MAP_SIZE_PX}px` } as CSSProperties) : undefined}
+              aria-label="네이버 지도"
+            >
               <div ref={mapDivRef} className="mapCanvas" />
               {mapStatus !== "ready" ? (
                 <div className="mapOverlay" aria-live="polite">
@@ -791,7 +1007,23 @@ export default function HotelExplorer() {
           </div>
         ) : null}
       </div>
+
+      {showDemoControls ? (
+        <div className="demoControls" aria-label="demo controls">
+          <button type="button" className="demoButton" onClick={setScenarioOcean}>
+            바다좌표
+          </button>
+          <button type="button" className="demoButton" onClick={setScenarioNoTiles}>
+            지도없음
+          </button>
+          <button type="button" className="demoButton" onClick={setScenarioTinyMap}>
+            콩맵
+          </button>
+          <button type="button" className="demoButton demoButtonReset" onClick={resetDemoScenario}>
+            정상복구
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
-

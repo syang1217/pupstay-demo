@@ -466,6 +466,30 @@ select:focus {
   height: 520px;
 }
 
+.mapFrame.demoNoTiles {
+  background: #e6e6e6;
+}
+
+.mapFrame.demoNoTiles .demoHiddenTile {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+
+.mapFrame.demoTiny {
+  min-height: 520px;
+  display: grid;
+  place-items: center;
+  background: #eef1f0;
+}
+
+.mapFrame.demoTiny .mapCanvas {
+  width: var(--demo-map-size, 140px);
+  height: var(--demo-map-size, 140px);
+  border: 1px solid #b6c7c3;
+  border-radius: 8px;
+  box-shadow: 0 12px 24px rgba(23, 33, 29, 0.15);
+}
+
 .mapOverlay {
   position: absolute;
   inset: 0;
@@ -574,6 +598,45 @@ select:focus {
   transform: rotate(45deg);
 }
 
+.myLocationDotWrap {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  transform: translate(-10px, -10px);
+}
+
+.myLocationDot {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #2b66d9;
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 10px rgba(20, 49, 112, 0.35);
+}
+
+.myLocationPulse {
+  position: absolute;
+  inset: -8px;
+  border-radius: 999px;
+  background: rgba(43, 102, 217, 0.28);
+  animation: myLocationPulse 1.8s ease-out infinite;
+}
+
+@keyframes myLocationPulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.75);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
 .mapPlaceholder {
   height: 520px;
   border: 1px solid #c8d9d8;
@@ -583,6 +646,38 @@ select:focus {
 
 .mobileSheet {
   display: none;
+}
+
+.demoControls {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 30;
+  display: grid;
+  gap: 6px;
+}
+
+.demoButton {
+  min-width: 84px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(23, 33, 29, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #23312d;
+  font-size: 0.76rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(23, 33, 29, 0.14);
+}
+
+.demoButton:hover {
+  background: #ffffff;
+}
+
+.demoButtonReset {
+  border-color: rgba(36, 93, 186, 0.42);
+  background: rgba(36, 93, 186, 0.16);
 }
 
 .docPage,
@@ -716,5 +811,13 @@ select:focus {
   .mapCanvas,
   .mapPlaceholder {
     height: 420px;
+  }
+
+  .mapFrame.demoTiny {
+    min-height: 420px;
+  }
+
+  .demoControls {
+    bottom: 90px;
   }
 }
